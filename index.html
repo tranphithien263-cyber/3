@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>THIÊN TRẦN XRAY PATCHER V3</title>
+    <style>
+        @keyframes glow { 0% { box-shadow: 0 0 10px #00e5ff; } 50% { box-shadow: 0 0 30px #00e5ff; } 100% { box-shadow: 0 0 10px #00e5ff; } }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { margin: 0; padding: 0; min-height: 100vh; background: radial-gradient(circle at 50% 0%, #001a1a, #000 70%); color: #fff; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        
+        .box { width: 100%; max-width: 450px; background: rgba(10,15,20,0.95); border: 2px solid #00e5ff; border-radius: 15px; padding: 20px; animation: glow 2s infinite alternate; position: relative; }
+        .box::before { content: ''; position: absolute; inset: 4px; border-radius: 12px; border: 1px solid rgba(0,229,255,0.3); pointer-events: none; }
+        
+        h2 { text-align: center; color: #00e5ff; text-shadow: 0 0 10px #00e5ff; margin-top: 0; letter-spacing: 2px; font-size: 20px; text-transform: uppercase; }
+        
+        .section { margin-bottom: 20px; background: rgba(0,229,255,0.05); padding: 15px; border-radius: 10px; border: 1px solid rgba(0,229,255,0.2); }
+        .label { font-size: 13px; color: #00e5ff; font-weight: bold; margin-bottom: 8px; display: flex; justify-content: space-between; }
+        .label span:last-child { color: #ff00ff; }
+        
+        input[type=file] { display: none; }
+        .file-btn { display: block; background: #222; border: 1px dashed #00e5ff; padding: 15px; text-align: center; border-radius: 8px; cursor: pointer; font-size: 13px; color: #00e5ff; font-weight: bold; margin-bottom: 10px; transition: 0.2s; }
+        .file-btn:hover { background: rgba(0,229,255,0.1); }
+        
+        input[type=color] { width: 100%; height: 40px; border: none; border-radius: 5px; background: none; cursor: pointer; margin-bottom: 10px; }
+        input[type=text] { width: 100%; padding: 10px; background: #000; border: 1px solid #00e5ff; color: #fff; border-radius: 5px; font-family: monospace; text-align: center; }
+        
+        .btn-group { display: flex; gap: 10px; }
+        button { flex: 1; padding: 15px; background: #00e5ff; color: #000; font-size: 14px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; text-transform: uppercase; transition: 0.2s; }
+        button:hover { background: #fff; box-shadow: 0 0 20px #fff; }
+        button:disabled { background: #333; color: #666; cursor: not-allowed; box-shadow: none; }
+        
+        #log { margin-top: 15px; height: 120px; background: #000; border: 1px solid #333; border-radius: 8px; padding: 10px; font-family: monospace; font-size: 11px; color: #00ff00; overflow-y: auto; text-align: left; line-height: 1.5; }
+        
+        .ai-loading { display: none; text-align: center; color: #ff00ff; font-weight: bold; margin-top: 10px; font-size: 12px; animation: glow 1s infinite; }
+    </style>
+</head>
+<body>
+
+    <div class="box">
+        <h2>XRAY PATCHER V3</h2>
+
+        <div class="section">
+            <div class="label"><span>1. TẢI FILE XRAY (.bin)</span><span id="fileStatus">Chưa chọn</span></div>
+            <input type="file" id="fileInput" accept=".bin,.dat,.bytes">
+            <label for="fileInput" class="file-btn" id="fileLabel">📁 CHỌN FILE</label>
+        </div>
+
+        <div class="section">
+            <div class="label"><span>2. CHỌN MÀU XRAY MỚI</span></div>
+            <input type="color" id="colorPicker" value="#ff0000">
+            <input type="text" id="colorHex" value="#FF0000" maxlength="7">
+        </div>
+
+        <div class="btn-group">
+            <button id="btnPatch" disabled>BẮT ĐẦU PATCH XRAY</button>
+            <button id="btnDownload" style="display:none; background:#00ff00;">TẢI FILE</button>
+        </div>
+
+        <div class="ai-loading" id="aiLoading">🤖 AI ĐANG QUÉT MÃ MÀU...</div>
+        <div id="log">// Hệ thống sẵn sàng...</div>
+    </div>
+
+    <script>
+        let originalBytes = null;
+        let patchedBytes = null;
+        let fileName = "";
+
+        const fileInput = document.getElementById('fileInput');
+        const fileLabel = document.getElementById('fileLabel');
+        const fileStatus = document.getElementById('fileStatus');
+        const colorPicker = document.getElementById('colorPicker');
+        const colorHex = document.getElementById('colorHex');
+        const btnPatch = document.getElementById('btnPatch');
+        const btnDownload = document.getElementById('btnDownload');
+        const logBox = document.getElementById('log');
+        const aiLoading = document.getElementById('aiLoading');
+
+        function log(msg) {
+            logBox.innerHTML += "<br>> " + msg;
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            fileName = file.name; // Lưu tên file gốc
+            fileStatus.textContent = file.name;
+            fileLabel.textContent = "ĐÃ CHỌN: " + file.name;
+            
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                originalBytes = new Uint8Array(ev.target.result);
+                patchedBytes = null;
+                btnPatch.disabled = false;
+                btnDownload.style.display = 'none';
+                log("✅ Đã load: " + file.name + " (" + originalBytes.length + " bytes)");
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        colorPicker.addEventListener('input', (e) => colorHex.value = e.target.value.toUpperCase());
+        colorHex.addEventListener('input', (e) => {
+            if (/^#[0-9A-F]{6}$/i.test(e.target.value)) colorPicker.value = e.target.value;
+        });
+
+        function hexToRgb(hex) {
+            return { r: parseInt(hex.substr(1, 2), 16), g: parseInt(hex.substr(3, 2), 16), b: parseInt(hex.substr(5, 2), 16) };
+        }
+
+        // Tạo mảng byte màu mới
+        function getColorBytes(hex) {
+            let rgb = hexToRgb(hex);
+            return {
+                floatRGBA: (() => {
+                    let bytes = new Uint8Array(16);
+                    let view = new DataView(bytes.buffer);
+                    view.setFloat32(0, rgb.r/255, true);
+                    view.setFloat32(4, rgb.g/255, true);
+                    view.setFloat32(8, rgb.b/255, true);
+                    view.setFloat32(12, 1.0, true);
+                    return Array.from(bytes);
+                })(),
+                byteRGB: [rgb.r, rgb.g, rgb.b],
+                hexStr: hex.toUpperCase().replace('#', '')
+            };
+        }
+
+        btnPatch.addEventListener('click', () => {
+            if (!originalBytes) return;
+            
+            btnPatch.disabled = true;
+            aiLoading.style.display = 'block';
+            log("🤖 Đang quét các định dạng màu (String, Byte, Float)...");
+
+            setTimeout(() => {
+                let newBytes = new Uint8Array(originalBytes);
+                let target = getColorBytes(colorHex.value);
+                
+                let patchCount = 0;
+
+                // 1. QUÉT DẠNG STRING HEX (Ví dụ: _Color ("Color", Color) = (1,0,0,1) hoặc #FF0000)
+                // Chỉ quét trong khoảng 100KB đầu để tránh nhầm
+                let textDecoder = new TextDecoder("utf-8");
+                let scanLimit = Math.min(newBytes.length, 100000);
+                let textStr = textDecoder.decode(newBytes.slice(0, scanLimit));
+                
+                // Tìm mã màu Hex cũ (Đỏ, Xanh, Vàng)
+                let oldHexes = ['FF0000', '00FF00', 'FFFF00', 'FF00FF', '00FFFF'];
+                oldHexes.forEach(oldHex => {
+                    let regex = new RegExp(oldHex, 'gi');
+                    let matches = textStr.match(regex);
+                    if (matches) {
+                        // Nếu tìm thấy, thay thế bằng màu mới
+                        textStr = textStr.replace(regex, target.hexStr);
+                        patchCount += matches.length;
+                    }
+                });
+
+                // Ghi đè lại phần String vào mảng byte
+                let newTextBytes = new TextEncoder().encode(textStr);
+                for (let i = 0; i < newTextBytes.length; i++) {
+                    newBytes[i] = newTextBytes[i];
+                }
+
+                // 2. QUÉT DẠNG FLOAT RGBA (Unity Color)
+                for (let i = 100; i <= newBytes.length - 16; i += 4) {
+                    let view = new DataView(newBytes.buffer, i, 16);
+                    let f1 = view.getFloat32(0, true);
+                    let f2 = view.getFloat32(4, true);
+                    let f3 = view.getFloat32(8, true);
+                    let f4 = view.getFloat32(12, true);
+
+                    // Nếu là màu Đỏ, Xanh lá, Vàng (Sai số 0.05)
+                    if ((Math.abs(f1 - 1) < 0.05 && Math.abs(f2) < 0.05 && Math.abs(f3) < 0.05) || // Đỏ
+                        (Math.abs(f1) < 0.05 && Math.abs(f2 - 1) < 0.05 && Math.abs(f3) < 0.05) || // Xanh lá
+                        (Math.abs(f1 - 1) < 0.05 && Math.abs(f2 - 1) < 0.05 && Math.abs(f3) < 0.05)) { // Vàng
+                        
+                        if (f4 > 0.1) {
+                            for (let j = 0; j < 16; j++) newBytes[i + j] = target.floatRGBA[j];
+                            patchCount++;
+                        }
+                    }
+                }
+
+                // 3. QUÉT DẠNG BYTE RGB (0-255) - Dựa vào Header hoặc cấu trúc file
+                // (Cách này khó chính xác nếu file nén, nhưng tao vẫn thêm vào)
+                /*
+                for (let i = 100; i <= newBytes.length - 3; i += 1) {
+                    if (newBytes[i] === 255 && newBytes[i+1] === 0 && newBytes[i+2] === 0) {
+                        // Tìm thấy Đỏ Byte
+                        newBytes[i] = target.byteRGB[0];
+                        newBytes[i+1] = target.byteRGB[1];
+                        newBytes[i+2] = target.byteRGB[2];
+                        patchCount++;
+                    }
+                }
+                */
+
+                patchedBytes = newBytes;
+                aiLoading.style.display = 'none';
+                btnPatch.disabled = false;
+
+                if (patchCount > 0) {
+                    log("✅ ĐÃ PATCH " + patchCount + " ĐIỂM MÀU (String + Float)!");
+                    btnDownload.style.display = 'block';
+                } else {
+                    log("🟡 Không tìm thấy màu Xray nào. File có thể nén!");
+                }
+            }, 1000);
+        });
+
+        btnDownload.addEventListener('click', () => {
+            if (!patchedBytes) return;
+            const blob = new Blob([patchedBytes], { type: 'application/octet-stream' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            // GIỮ NGUYÊN TÊN FILE GỐC
+            a.download = fileName; 
+            a.click();
+            URL.revokeObjectURL(url);
+            log("📥 Đã tải file (Giữ nguyên tên và dung lượng)!");
+        });
+    </script>
+</body>
+</html>
